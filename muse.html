@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Muse 演示 · 在线预约</title>
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+<style>
+  .chat { display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 88%; padding: 10px 14px; border-radius: 16px; line-height: 1.6; white-space: pre-wrap; }
+  .me { align-self: flex-end; background: var(--green); color: #fff; border-bottom-right-radius: 4px; }
+  .muse { align-self: flex-start; background: var(--paper); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .tool { align-self: flex-start; font-size: .78rem; color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; padding-left: 6px; }
+  .prompts { display: grid; gap: 8px; }
+  .prompts .choice { text-align: left; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="demo-bar"><span>演示：医生在 Muse 里这样说话。下面每一步都真的调用了系统的 Muse 接口（灰色小字），改动会真的写进示范诊所。</span></div>
+  <header class="top"><div><h1>医生的一天：只开 Muse</h1><div class="sub">示范诊所 · 李医生</div></div>
+    <a class="lang" href="/doctor?demo" style="text-decoration:none">打开工作台</a></header>
+  <div class="card"><h2>点一句话试试</h2><div class="prompts" id="prompts"></div></div>
+  <div class="chat" id="chat"></div>
+  <button class="btn secondary" id="reset">恢复示范数据</button>
+</div>
+<script>
+// 这个页面替医生"说话"，然后像 Muse 一样调用 /api/mcp 上的工具，把返回的数据组织成回答。
+// 回答的措辞是这里写的模板（真实 Muse 会用自己的语言组织），但数据和改动都是真的。
+setLang('zh')
+const KEY = CONFIG.demoKey
+const chat = document.getElementById('chat')
+let rpcId = 0
+const WD = ['日', '一', '二', '三', '四', '五', '六']
+const hm = (s) => (s || '').slice(11, 16)
+
+async function tool(name, args = {}) {
+  chat.append(h('div', { class: 'tool' }, `→ ${name}(${Object.keys(args).filter((k) => k !== 'idempotency_key').map((k) => `${k}: ${JSON.stringify(args[k])}`).join(', ')})`))
+  const res = await fetch('/api/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + KEY },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name, arguments: args } }),
+  })
+  const j = await res.json()
+  if (j.error) throw new Error(j.error.message)
+  if (j.result.isError) throw new Error(JSON.parse(j.result.content[0].text).message)
+  return JSON.parse(j.result.content[0].text)
+}
+const say = (who, text) => { const b = h('div', { class: 'bubble ' + who }, text); chat.append(b); b.scrollIntoView({ behavior: 'smooth', block: 'end' }); return b }
+const idem = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random())
+
+function nextWeekday(today, wd) {
+  for (let i = 1; i <= 7; i++) { const d = addDays(today, i); if (weekdayOf(d) === wd) return d }
+}
+
+const SCRIPTS = [
+  {
+    text: '我今天什么安排？',
+    async run() {
+      const ctx = await tool('get_context')
+      const s = await tool('get_schedule', {})
+      const lines = s.appointments.map((a) => {
+        const rep = [a.symptoms.join('、'), a.description].filter(Boolean).join('；')
+        return `${hm(a.starts_local)} ${a.patient_name} · ${kindLabel(a.kind)}${a.first_visit ? '（初诊）' : ''}${a.status === 'completed' ? ' ✓' : ''}\n    ${rep || (a.consent_share ? '没填症状' : '没同意分享症状')}`
+      })
+      let out = `今天（${fmtLocal(ctx.today)}）一共 ${s.appointments.length} 位病人：\n\n${lines.join('\n')}`
+      if (s.open_acupuncture_slots.length) out += `\n\n针灸还空着：${s.open_acupuncture_slots.slice(0, 6).join('、')}${s.waitlist_waiting ? `，候补里有 ${s.waitlist_waiting} 位可以补上` : ''}。`
+      if (s.pending_change_requests) out += `\n另外有 ${s.pending_change_requests} 条病人申请等您确认。`
+      return out
+    },
+  },
+  {
+    text: '明天下午 3 点以后不接诊',
+    async run() {
+      const ctx = await tool('get_context')
+      const tmr = addDays(ctx.today, 1)
+      const r = await tool('block_time', { from: `${tmr}T15:00`, reason: '下午有事', idempotency_key: idem() })
+      let out = `好的，${fmtLocal(tmr)} 15:00 以后已经封掉，病人在网上约不到了。`
+      if (r.existing_appointments_in_window.length) {
+        out += `\n\n不过这段时间里已经约了：${r.existing_appointments_in_window.map((a) => `${a.patient_name}（${hm(a.starts_local)} ${kindLabel(a.kind)}）`).join('、')}。要我帮她们改个时间吗？`
+      }
+      return out
+    },
+  },
+  {
+    text: '把王阿姨改到周五上午',
+    async run() {
+      const ctx = await tool('get_context')
+      const found = await tool('find_appointments', { query: '王阿姨' })
+      if (!found.length) return '没找到王阿姨接下来的预约。（可能刚才已经改过了，点下面"恢复示范数据"再试。）'
+      const a = found[0]
+      const fri = nextWeekday(ctx.today, 5)
+      const slots = await tool('get_open_slots', { kind: a.kind, date: fri })
+      const morning = slots.filter((s) => hm(s.starts_local) < '12:00')
+      if (!morning.length) return `周五（${fmtLocal(fri)}）上午已经满了。下午还有：${slots.slice(0, 4).map((s) => hm(s.starts_local)).join('、') || '没有空位'}，要改到下午吗？`
+      say('muse', `王阿姨现在约的是 ${fmtLocal(a.starts_local)}，${kindLabel(a.kind)}。周五上午有 ${morning.map((s) => hm(s.starts_local)).join('、')}。改到 ${hm(morning[0].starts_local)} 可以吗？`)
+      say('me', '可以')
+      const r = await tool('reschedule_appointment', { appointment_id: a.appointment_id, new_starts_at: morning[0].starts_local, idempotency_key: idem() })
+      return `改好了：王阿姨 ${fmtLocal(r.moved.starts_local)}，${kindLabel(a.kind)}。系统会通知她。${r.waitlist_offered.length ? `\n原来那个时间空出来了，已经推给候补的 ${r.waitlist_offered.map((w) => w.name).join('、')}。` : ''}`
+    },
+  },
+  {
+    text: '这周一共多少预约？',
+    async run() {
+      const s = await tool('get_summary', {})
+      return `本周（${s.from} 到 ${s.to}）：\n· 预约 ${s.booked} 个，已到诊 ${s.attended}，还没到时间 ${s.upcoming}\n· 没来 ${s.no_show}，取消 ${s.cancelled}\n· 线上自己约的占 ${s.online_share == null ? '–' : Math.round(s.online_share * 100) + '%'}，候补补上 ${s.waitlist_fills} 个，新病人 ${s.first_visits} 位\n\n服务费按已到诊算：${s.attended} × $${s.fee_per_attended_cad} = $${s.fee_total_cad}。`
+    },
+  },
+  {
+    text: '有没有病人要改时间？',
+    async run() {
+      const reqs = await tool('list_change_requests')
+      if (!reqs.length) return '没有等您确认的申请。'
+      return `有 ${reqs.length} 条：\n` + reqs.map((r) => `· ${r.appointment.patient_name}：${r.kind === 'cancel' ? `想取消 ${fmtLocal(r.appointment.starts_local)}` : `想从 ${fmtLocal(r.appointment.starts_local)} 改到 ${fmtLocal(r.new_starts_local)}`}`).join('\n') + '\n\n要同意哪几条？（在工作台"待处理"里也能一键处理）'
+    },
+  },
+]
+
+const box = document.getElementById('prompts')
+let busy = false
+for (const s of SCRIPTS) {
+  box.append(h('button', { class: 'choice', onclick: async () => {
+    if (busy) return
+    busy = true
+    say('me', s.text)
+    const thinking = say('muse', '…')
+    try { thinking.textContent = await s.run() } catch (e) { thinking.textContent = '出错了：' + e.message }
+    thinking.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    busy = false
+  } }, '“' + s.text + '”'))
+}
+document.getElementById('reset').addEventListener('click', async () => {
+  if (!confirm('把示范诊所恢复成初始数据？')) return
+  try { await rpc('public_demo_reset', {}); chat.replaceChildren(); alert('已恢复') } catch (e) { alert(errText(e)) }
+})
+</script>
+</body>
+</html>

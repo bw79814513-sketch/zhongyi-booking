@@ -65,3 +65,46 @@ textarea { min-height: 96px; resize: vertical; }
 .stat { background: var(--cream); border-radius: 10px; padding: 10px; text-align: center; }
 .stat b { display: block; font-size: 1.3rem; color: var(--green-dark); }
 footer { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 24px; }
+
+/* ── 医生工作台 ─────────────────────────────────────────── */
+.wrap.wide { max-width: 920px; }
+.demo-bar { background: #fff4dc; border: 1px solid var(--gold); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px;
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: .9rem; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px; padding-bottom: 4px; }
+.tab { flex: 0 0 auto; border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 8px 16px;
+  font-size: .95rem; cursor: pointer; color: var(--ink); }
+.tab.on { background: var(--green); color: #fff; border-color: var(--green); }
+.tab .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px;
+  background: var(--red); color: #fff; font-size: .75rem; text-align: center; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row.between { justify-content: space-between; }
+.appt-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--paper); }
+.appt-card.done { opacity: .72; }
+.appt-card .who { font-weight: 700; font-size: 1.05rem; }
+.appt-card .meta { color: var(--muted); font-size: .85rem; }
+.appt-card .report { background: var(--cream); border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: .92rem; }
+.kind { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: .8rem; margin-left: 6px; }
+.kind.acupuncture { background: #e4efe2; color: #1f3d27; }
+.kind.herbal { background: #f3e7cf; color: #6b4a12; }
+.kind.both { background: #e3e6f5; color: #2b3570; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 720px) { .week { grid-template-columns: 1fr; } }
+.week .day-col { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 8px; cursor: pointer; min-height: 90px; }
+.week .day-col h3 { margin: 0 0 6px; font-size: .9rem; color: var(--green-dark); }
+.week .day-col .n { font-size: 1.4rem; font-weight: 700; color: var(--green-dark); }
+.week .day-col .line { font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.modal-back { position: fixed; inset: 0; background: rgba(20, 30, 22, .45); display: flex; align-items: flex-end; justify-content: center; z-index: 50; }
+@media (min-width: 640px) { .modal-back { align-items: center; } }
+.modal { background: var(--paper); width: 100%; max-width: 520px; max-height: 92vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 18px; }
+@media (min-width: 640px) { .modal { border-radius: 16px; } }
+.modal h2 { margin: 0 0 10px; font-size: 1.1rem; color: var(--green-dark); }
+.sms { background: #e9f3e7; border-radius: 14px 14px 14px 4px; padding: 10px 12px; margin: 6px 0 2px; max-width: 520px; font-size: .92rem; }
+.hours { display: grid; grid-template-columns: 56px 1fr 1fr; gap: 6px 8px; align-items: center; }
+.hours input[type=text] { padding: 8px; font-size: .9rem; }
+.qr { display: flex; justify-content: center; padding: 12px; background: #fff; }
+.qr svg { width: 200px; height: 200px; }
+.keybox { font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; background: var(--cream);
+  border: 1px dashed var(--gold); border-radius: 8px; padding: 8px 10px; font-size: .85rem; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--green-dark); color: #fff;
+  padding: 10px 16px; border-radius: 999px; font-size: .9rem; z-index: 60; }
+@media print { body * { visibility: hidden; } .print-area, .print-area * { visibility: visible; } .print-area { position: absolute; inset: 0; } }

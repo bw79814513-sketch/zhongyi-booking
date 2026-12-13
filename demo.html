@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>演示 · 中医在线预约 × Muse</title>
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+</head>
+<body>
+<div class="wrap wide">
+  <header class="top"><div><h1>中医在线预约 × Muse</h1>
+    <div class="sub">病人在网上自己约、填好症状；医生不用回消息、不用学后台，每天在 Muse 里问一句就行。</div></div></header>
+
+  <div class="demo-bar">
+    <span>给医生演示前，先点一下右边按钮，把示范诊所恢复成"今天 9 位病人"的样子。</span>
+    <button class="btn small" style="margin:0" id="reset">恢复示范数据</button>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">1</span>病人怎么约：请医生拿自己手机扫一下</h2>
+    <div class="row" style="align-items:flex-start;gap:18px">
+      <div class="qr" id="qr" style="flex:0 0 auto"></div>
+      <div style="flex:1;min-width:220px">
+        <p>不用下载、不用注册：选针灸 / 开中药 / 两个一起 → 选时间 → 勾症状、写几句 → 留电话，就约好了。中英双语，字大，老人也能用。</p>
+        <p class="muted">约完之后，切到第 2 步的工作台，医生会看到刚才这一位出现在日程里，症状已经整理好。</p>
+        <a class="btn secondary" href="/b/demo" target="_blank" style="text-align:center;text-decoration:none">在这台电脑上打开预约页</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">2</span>医生在 Muse 里怎么用</h2>
+    <p>医生说"我今天什么安排？""明天下午 3 点以后不接诊""把王阿姨改到周五上午""这周一共多少预约？"，Muse 直接查、直接改。</p>
+    <a class="btn" href="/muse" style="text-align:center;text-decoration:none">打开 Muse 演示</a>
+    <p class="muted">演示页里每一步都真的调用系统接口。医生如果自己有 Muse，可以当场连上：地址 <span class="keybox" id="mcp"></span>，key <span class="keybox" id="demokey"></span></p>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">3</span>不用 Muse 也行：医生工作台</h2>
+    <p>日程和症状报告、一周总览、病人申请一键同意、候补、改期取消、帮病人约、封时间、账单、二维码和设置，全在这里。手机和电脑都能用。</p>
+    <a class="btn" href="/doctor?demo" style="text-align:center;text-decoration:none">打开医生工作台</a>
+  </div>
+
+  <div class="card">
+    <h2>收费怎么讲</h2>
+    <p>只对<b>实际到诊</b>的预约收费，每个 $5，取消和没来的不收；可以设月封顶。先免费试点 2–4 周，我们上门把 Muse 连好、把号放好，医生零学习成本。试点结束看四个数：线上预约占比、no-show 变化、空档补位次数、每天省下的回消息时间。</p>
+  </div>
+  <footer>示范诊所的数据都是虚构的</footer>
+</div>
+<script>
+document.getElementById('mcp').textContent = location.origin + '/api/mcp'
+document.getElementById('demokey').textContent = CONFIG.demoKey
+try {
+  const q = qrcode(0, 'M'); q.addData(location.origin + '/b/demo'); q.make()
+  document.getElementById('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true })
+} catch { document.getElementById('qr').textContent = location.origin + '/b/demo' }
+document.getElementById('reset').addEventListener('click', async (e) => {
+  e.target.disabled = true
+  try {
+    const r = await rpc('public_demo_reset', {})
+    e.target.textContent = `已恢复（今天 ${r.appointments_today} 位病人）`
+  } catch (x) { alert(errText(x)); e.target.disabled = false }
+})
+</script>
+</body>
+</html>

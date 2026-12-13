@@ -137,7 +137,26 @@ function doneView() {
     h('p', {}, t('booked_save')),
     h('div', { class: 'link-box' }, h('a', { href: link }, link)),
     copyBtn,
+    state.done.starts_at ? h('button', { class: 'btn secondary', type: 'button', onclick: downloadIcs }, t('add_calendar')) : null,
     h('p', { class: 'muted' }, t('reminder_note')))
+}
+
+/** 加到手机日历：生成一个 .ics，带提前 1 天和 2 小时的提醒。短信渠道接通前，这是病人唯一的提醒。 */
+function downloadIcs() {
+  const d = state.done
+  const c = state.data.clinic
+  const stamp = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const title = (LANG === 'zh' ? c.name_zh : c.name_en) + ' · ' + kindLabel(d.kind)
+  const link = `${location.origin}/m/${d.manage_token}`
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//zhongyi-booking//CN', 'BEGIN:VEVENT',
+    `UID:${d.appointment_id}@zhongyi-booking`, `DTSTAMP:${stamp(new Date().toISOString())}`,
+    `DTSTART:${stamp(d.starts_at)}`, `DTEND:${stamp(d.ends_at)}`,
+    `SUMMARY:${title}`, `LOCATION:${(c.address || '').replace(/,/g, '\\,')}`, `DESCRIPTION:${link}`, `URL:${link}`,
+    'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'END:VALARM',
+    'BEGIN:VALARM', 'TRIGGER:-PT2H', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  const a = h('a', { href: URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })), download: 'appointment.ics' })
+  document.body.append(a); a.click(); a.remove()
 }
 
 function waitlistView() {

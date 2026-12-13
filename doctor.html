@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>医生工作台</title>
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+</head>
+<body>
+<div class="wrap wide" id="app"></div>
+<script>
+// 医生工作台：Muse 用不了、或者医生更习惯点屏幕的时候，所有事情在这里也能做。
+// 和 Muse 走同一套数据库函数（mcp_*），用同一把 connector key 登录。
+setLang('zh')
+const app = document.getElementById('app')
+const params = new URLSearchParams(location.search)
+const isDemoLink = params.has('demo')
+let key = isDemoLink ? CONFIG.demoKey : (() => { try { return localStorage.getItem('connector_key') || '' } catch { return '' } })()
+const S = { ctx: null, settings: null, tab: params.get('tab') || 'today', day: null, weekFrom: null }
+
+const call = (fn, args = {}) => rpc(fn, { p_key: key, ...args })
+const idem = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random())
+const WD = ['日', '一', '二', '三', '四', '五', '六']
+const kindTag = (k) => h('span', { class: 'kind ' + k }, kindLabel(k))
+const hm = (local) => (local || '').slice(11, 16)
+
+function toast(msg) {
+  const el = h('div', { class: 'toast' }, msg)
+  document.body.append(el)
+  setTimeout(() => el.remove(), 2600)
+}
+function fail(e) {
+  if (e.code === 'invalid_key') return loginView('key 已失效，请重新输入')
+  alert(errText(e))
+}
+
+// ── 登录 ────────────────────────────────────────────────
+function loginView(msg) {
+  try { localStorage.removeItem('connector_key') } catch {}
+  const input = h('input', { type: 'password', id: 'key', placeholder: 'zy_…', autocomplete: 'off' })
+  const err = h('div', { class: 'error' }, msg || '')
+  app.replaceChildren(
+    h('header', { class: 'top' }, h('div', {}, h('h1', {}, '医生工作台'), h('div', { class: 'sub' }, '看日程、病人报告、安排时间'))),
+    h('div', { class: 'card' },
+      h('label', { class: 'field', for: 'key' }, '登录 key（和连 Muse 用的同一把）'), input,
+      h('button', { class: 'btn', onclick: async () => {
+        key = input.value.trim()
+        try {
+          await boot()
+          try { localStorage.setItem('connector_key', key) } catch {}
+        } catch (e) { err.textContent = e.code === 'invalid_key' ? 'key 不对，请检查' : errText(e) }
+      } }, '进入'), err,
+      h('p', { class: 'muted' }, 'key 只保存在这台设备的浏览器里。没有 key？开通时我们会上门给您。'),
+      h('a', { class: 'btn secondary', href: '/doctor?demo', style: 'text-align:center;text-decoration:none' }, '先看看示范诊所')))
+}
+
+async function boot() {
+  const [ctx, settings] = await Promise.all([call('mcp_whoami'), call('mcp_settings')])
+  S.ctx = ctx
+  S.settings = settings
+  S.day = S.day || ctx.today
+  S.weekFrom = S.weekFrom || ctx.today
+  await render()
+}
+
+// ── 外框 ────────────────────────────────────────────────
+async function render() {
+  const c = S.settings.clinic
+  const [reqs, wl] = await Promise.all([call('mcp_change_requests'), call('mcp_waitlist')]).catch((e) => { fail(e); return [[], []] })
+  const waiting = wl.filter((w) => w.status === 'waiting').length
+  const tabs = [
+    ['today', '日程'], ['week', '一周'], ['requests', '待处理', reqs.length], ['waitlist', '候补', waiting],
+    ['messages', '消息'], ['stats', '账单'], ['settings', '设置'],
+  ]
+  const top = [
+    c.is_demo ? h('div', { class: 'demo-bar' },
+      h('span', {}, '这是示范诊所，数据都是虚构的，随便点。'),
+      h('button', { class: 'btn small secondary', style: 'margin:0', onclick: resetDemo }, '恢复示范数据')) : null,
+    h('header', { class: 'top' },
+      h('div', {}, h('h1', {}, `${S.ctx.practitioner} · ${c.name_zh}`), h('div', { class: 'sub' }, '现在 ' + fmtLocal(S.ctx.now_local))),
+      c.is_demo ? null : h('button', { class: 'lang', onclick: () => { key = ''; loginView() } }, '退出')),
+    h('div', { class: 'tabs' }, tabs.map(([id, label, n]) => h('button', {
+      class: 'tab' + (S.tab === id ? ' on' : ''), onclick: () => { S.tab = id; render() },
+    }, label, n ? h('span', { class: 'badge' }, n) : null))),
+  ]
+  const body = h('div', {}, h('p', { class: 'muted' }, '加载中…'))
+  app.replaceChildren(...top, body)
+  try {
+    const view = { today: todayView, week: weekView, requests: () => requestsView(reqs), waitlist: () => waitlistView(wl),
+      messages: messagesView, stats: statsView, settings: settingsView }[S.tab]
+    body.replaceChildren(...[].concat(await view()))
+  } catch (e) { fail(e) }
+}
+
+async function resetDemo() {
+  if (!confirm('把示范诊所恢复成初始的一套数据？刚才的改动都会清掉。')) return
+  try {
+    await rpc('public_demo_reset', {})
+    S.ctx = await call('mcp_whoami')
+    S.settings = await call('mcp_settings')
+    S.day = S.ctx.today
+    S.weekFrom = S.ctx.today
+    toast('已恢复示范数据')
+    render()
+  } catch (e) { fail(e) }
+}
+
+// ── 日程 ────────────────────────────────────────────────
+async function todayView() {
+  const sched = await call('mcp_schedule', { p_date: S.day })
+  const list = sched.appointments
+  const isToday = S.day === S.ctx.today
+  const nav = h('div', { class: 'row between card', style: 'padding:10px 12px' },
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small secondary', style: 'margin:0', onclick: () => { S.day = addDays(S.day, -1); render() } }, '←'),
+      h('b', {}, (isToday ? '今天 ' : '') + fmtLocal(S.day)),
+      h('button', { class: 'btn small secondary', style: 'margin:0', onclick: () => { S.day = addDays(S.day, 1); render() } }, '→'),
+      isToday ? null : h('button', { class: 'btn small secondary', style: 'margin:0', onclick: () => { S.day = S.ctx.today; render() } }, '回到今天')),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', style: 'margin:0', onclick: () => bookModal({ date: S.day }) }, '+ 帮病人约'),
+      h('button', { class: 'btn small secondary', style: 'margin:0', onclick: () => blockModal() }, '封时间')))
+
+  const summary = h('div', { class: 'card' },
+    h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('b', {}, list.length), '位病人'),
+      h('div', { class: 'stat' }, h('b', {}, list.filter((a) => a.first_visit).length), '初诊'),
+      h('div', { class: 'stat' }, h('b', {}, sched.waitlist_waiting), '人候补')),
+    sched.blocked.length ? h('p', { class: 'muted' }, '已封：', sched.blocked.map((b) => h('span', {},
+      `${hm(b.from_local)}–${b.to_local.slice(0, 10) === S.day ? hm(b.to_local) : '24:00'}${b.reason ? '（' + b.reason + '）' : ''} `,
+      h('a', { href: '#', onclick: async (e) => { e.preventDefault(); try { await call('mcp_unblock_time', { p_block_id: b.block_id }); toast('已解封'); render() } catch (x) { fail(x) } } }, '解封'), '  '))) : null,
+    sched.open_acupuncture_slots.length ? h('p', { class: 'muted' }, '还能约的针灸时间：' + sched.open_acupuncture_slots.join('  ')) : null)
+
+  return [nav, summary, list.length ? list.map(apptCard) : h('div', { class: 'card' }, h('p', { class: 'muted' }, '这天没有预约。'))]
+}
+
+function apptCard(a) {
+  const past = a.status !== 'booked'
+  const actions = []
+  if (a.status === 'booked') {
+    actions.push(h('button', { class: 'btn small secondary', onclick: () => rescheduleModal(a) }, '改期'))
+    actions.push(h('button', { class: 'btn small danger', onclick: () => cancelModal(a) }, '取消'))
+  }
+  if (a.status === 'completed') actions.push(h('button', { class: 'btn small danger', onclick: () => mark(a, 'no_show') }, '病人没来'))
+  if (a.status === 'no_show') actions.push(h('button', { class: 'btn small secondary', onclick: () => mark(a, 'completed') }, '改回已到诊'))
+  return h('div', { class: 'appt-card' + (past ? ' done' : '') },
+    h('div', { class: 'row between' },
+      h('div', {}, h('span', { class: 'time' }, `${hm(a.starts_local)}–${hm(a.ends_local)}`), ' ',
+        h('span', { class: 'who' }, a.patient_name), kindTag(a.kind),
+        a.first_visit ? h('span', { class: 'tag' }, '初诊') : null,
+        a.from_waitlist ? h('span', { class: 'tag warn' }, '候补补位') : null,
+        a.status === 'no_show' ? h('span', { class: 'tag bad' }, '没来') : null,
+        a.status === 'completed' ? h('span', { class: 'tag' }, '已到诊') : null),
+      h('a', { class: 'meta', href: 'tel:' + a.patient_phone }, fmtPhone(a.patient_phone))),
+    a.consent_share && (a.symptoms.length || a.description)
+      ? h('div', { class: 'report' },
+          a.symptoms.length ? h('div', {}, h('b', {}, '症状：'), a.symptoms.join('、')) : null,
+          a.description ? h('div', {}, h('b', {}, a.source === 'muse' && !a.symptoms.length ? '备注：' : '自述：'), a.description) : null)
+      : h('div', { class: 'meta', style: 'margin-top:6px' }, a.consent_share ? '没有填症状' : '病人没有同意分享症状'),
+    actions.length ? h('div', {}, actions) : null)
+}
+
+function fmtPhone(p) { return p && p.length === 10 ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p }
+
+async function mark(a, status) {
+  try { await call('mcp_mark_attendance', { p_appointment_id: a.appointment_id, p_status: status }); toast(status === 'no_show' ? '已标记没来' : '已改回已到诊'); render() }
+  catch (e) { fail(e) }
+}
+
+// ── 弹窗 ────────────────────────────────────────────────
+function modal(title, ...content) {
+  const back = h('div', { class: 'modal-back', onclick: (e) => { if (e.target === back) back.remove() } })
+  const box = h('div', { class: 'modal' }, h('h2', {}, title), ...content,
+    h('button', { class: 'btn secondary', onclick: () => back.remove() }, '关闭'))
+  back.append(box)
+  document.body.append(back)
+  return back
+}
+
+/** 选日期 + 从真实空档里选时间 */
+function slotPicker(kind, date, onPick) {
+  const dateIn = h('input', { type: 'date', value: date })
+  const grid = h('div', { class: 'times' })
+  async function load() {
+    onPick(null)
+    grid.replaceChildren(h('p', { class: 'muted' }, '加载中…'))
+    try {
+      const slots = await call('mcp_open_slots', { p_kind: kind(), p_date: dateIn.value })
+      if (!slots.length) { grid.replaceChildren(h('p', { class: 'muted' }, '这天没有空位。')); return }
+      grid.replaceChildren(...slots.map((s) => {
+        const b = h('button', { class: 'choice', type: 'button', onclick: () => {
+          ;[...grid.children].forEach((x) => x.classList.toggle('on', x === b)); onPick(s.starts_local)
+        } }, hm(s.starts_local), h('small', {}, `剩 ${s.remaining} 床`))
+        return b
+      }))
+    } catch (e) { grid.replaceChildren(h('p', { class: 'error' }, errText(e))) }
+  }
+  dateIn.addEventListener('change', load)
+  load()
+  return { el: h('div', {}, h('label', { class: 'field' }, '日期'), dateIn, grid), reload: load }
+}
+
+function rescheduleModal(a) {
+  let picked = null
+  const err = h('div', { class: 'error' })
+  const go = h('button', { class: 'btn', disabled: true, onclick: async () => {
+    go.disabled = true
+    try {
+      const r = await call('mcp_reschedule', { p_appointment_id: a.appointment_id, p_new_starts_local: picked, p_idempotency_key: idem() })
+      m.remove()
+      toast(`已改到 ${fmtLocal(r.moved.starts_local)}，会通知${a.patient_name}`)
+      render()
+    } catch (e) { err.textContent = errText(e); go.disabled = false }
+  } }, '确认改期')
+  const p = slotPicker(() => a.kind, a.starts_local.slice(0, 10), (v) => { picked = v; go.disabled = !v })
+  const m = modal(`给 ${a.patient_name} 改期`, h('p', { class: 'muted' }, `现在：${fmtLocal(a.starts_local)} · ${kindLabel(a.kind)}`), p.el, go, err)
+}
+
+function cancelModal(a) {
+  const reason = h('input', { type: 'text', placeholder: '可选，比如：医生临时有事' })
+  const err = h('div', { class: 'error' })
+  const m = modal(`取消 ${a.patient_name} 的预约`,
+    h('p', {}, `${fmtLocal(a.starts_local)} · ${kindLabel(a.kind)}`),
+    h('label', { class: 'field' }, '原因'), reason,
+    h('p', { class: 'muted' }, '取消后会通知病人，空出来的位置会推给候补名单里的病人。'),
+    h('button', { class: 'btn danger', onclick: async () => {
+      try {
+        const r = await call('mcp_cancel', { p_appointment_id: a.appointment_id, p_reason: reason.value || null, p_idempotency_key: idem() })
+        m.remove()
+        toast(r.waitlist_offered.length ? `已取消，空位推给了 ${r.waitlist_offered.map((w) => w.name).join('、')}` : '已取消')
+        render()
+      } catch (e) { err.textContent = errText(e) }
+    } }, '确认取消'), err)
+}
+
+function bookModal({ date, name = '', phone = '', kind = null, note = '' }) {
+  const kinds = S.settings.services.filter((s) => s.active).map((s) => s.kind)
+  let k = kind && kinds.includes(kind) ? kind : kinds[0]
+  let picked = null
+  const err = h('div', { class: 'error' })
+  const nameIn = h('input', { type: 'text', value: name, maxlength: 60 })
+  const phoneIn = h('input', { type: 'tel', value: phone, placeholder: '604 555 1234' })
+  const noteIn = h('input', { type: 'text', value: note, placeholder: '可选，医生自己的备注' })
+  const go = h('button', { class: 'btn', disabled: true, onclick: async () => {
+    go.disabled = true
+    try {
+      await call('mcp_book', { p_kind: k, p_starts_local: picked, p_name: nameIn.value, p_phone: phoneIn.value,
+        p_note: noteIn.value || null, p_idempotency_key: idem() })
+      m.remove()
+      S.day = picked.slice(0, 10)
+      S.tab = 'today'
+      toast(`已约好 ${nameIn.value} ${fmtLocal(picked)}`)
+      render()
+    } catch (e) { err.textContent = errText(e); go.disabled = false }
+  } }, '约好')
+  const p = slotPicker(() => k, date || S.ctx.today, (v) => { picked = v; go.disabled = !v })
+  const kindBtns = h('div', { class: 'choices cols-3' }, kinds.map((x) => h('button', {
+    class: 'choice' + (x === k ? ' on' : ''), type: 'button',
+    onclick: (e) => { k = x; [...kindBtns.children].forEach((b) => b.classList.toggle('on', b === e.currentTarget)); p.reload() },
+  }, kindLabel(x))))
+  const m = modal('帮病人约', kindBtns, p.el,
+    h('label', { class: 'field' }, '姓名'), nameIn, h('label', { class: 'field' }, '电话'), phoneIn,
+    h('label', { class: 'field' }, '备注'), noteIn, go, err)
+}
+
+function blockModal() {
+  const date = h('input', { type: 'date', value: S.day })
+  const from = h('input', { type: 'text', value: '15:00' })
+  const to = h('input', { type: 'text', placeholder: '留空 = 封到当天结束' })
+  const reason = h('input', { type: 'text', placeholder: '可选' })
+  const err = h('div', { class: 'error' })
+  const m = modal('封时间',
+    h('label', { class: 'field' }, '日期'), date,
+    h('label', { class: 'field' }, '从几点（如 15:00）'), from,
+    h('label', { class: 'field' }, '到几点'), to,
+    h('label', { class: 'field' }, '原因'), reason,
+    h('button', { class: 'btn', onclick: async () => {
+      try {
+        const r = await call('mcp_block_time', { p_from_local: `${date.value}T${from.value}`, p_to_local: to.value ? `${date.value}T${to.value}` : null,
+          p_reason: reason.value || null, p_idempotency_key: idem() })
+        m.remove()
+        const hit = r.existing_appointments_in_window
+        if (hit.length) alert(`已封。这段时间里还有 ${hit.length} 位病人：${hit.map((a) => a.patient_name + ' ' + hm(a.starts_local)).join('、')}。要改期的话在日程里点"改期"。`)
+        else toast('已封，病人约不到这段时间了')
+        S.day = date.value
+        render()
+      } catch (e) { err.textContent = errText(e) }
+    } }, '封掉'), err)
+}
+
+// ── 一周 ────────────────────────────────────────────────
+async function weekView() {
+  const w = await call('mcp_week', { p_from: S.weekFrom })
+  const nav = h('div', { class: 'row card', style: 'padding:10px 12px' },
+    h('button', { class: 'btn small secondary', style: 'margin:0', onclick: () => { S.weekFrom = addDays(S.weekFrom, -7); render() } }, '← 前一周'),
+    h('b', {}, `${fmtLocal(w.from).replace(/ 周.$/, '')} 起 7 天`),
+    h('button', { class: 'btn small secondary', style: 'margin:0', onclick: () => { S.weekFrom = addDays(S.weekFrom, 7); render() } }, '后一周 →'))
+  const grid = h('div', { class: 'week' }, w.days.map((d) => h('div', { class: 'day-col', onclick: () => { S.day = d.date; S.tab = 'today'; render() } },
+    h('h3', {}, (d.date === S.ctx.today ? '今天 ' : '周' + WD[d.weekday] + ' ') + d.date.slice(5).replace('-', '/')),
+    h('div', { class: 'n' }, d.appointments.length), h('div', { class: 'meta' }, '位病人'),
+    d.appointments.slice(0, 6).map((a) => h('div', { class: 'line' }, `${hm(a.starts_local)} ${a.patient_name}`)),
+    d.appointments.length > 6 ? h('div', { class: 'line' }, `…还有 ${d.appointments.length - 6} 位`) : null,
+    d.blocked.length ? h('div', { class: 'line', style: 'color:var(--red)' }, '有封掉的时间') : null)))
+  return [nav, grid, h('p', { class: 'muted' }, '点某一天看详细日程。')]
+}
+
+// ── 待处理 ──────────────────────────────────────────────
+function requestsView(reqs) {
+  if (!reqs.length) return h('div', { class: 'card' }, h('p', { class: 'muted' }, '没有等您确认的申请。'))
+  return [h('p', { class: 'muted' }, '病人在网上申请的改期和取消，您同意了才生效，结果会通知病人。'),
+    ...reqs.map((r) => h('div', { class: 'appt-card' },
+      h('div', {}, h('span', { class: 'who' }, r.appointment.patient_name), kindTag(r.appointment.kind)),
+      h('p', {}, r.kind === 'cancel'
+        ? ['申请', h('b', {}, '取消'), ` ${fmtLocal(r.appointment.starts_local)} 的预约`]
+        : ['申请把 ', fmtLocal(r.appointment.starts_local), ' ', h('b', {}, '改到 ' + fmtLocal(r.new_starts_local))]),
+      h('p', { class: 'meta' }, '提交于 ' + fmtLocal(r.requested_at_local)),
+      h('button', { class: 'btn small', onclick: () => decide(r, true) }, '同意'),
+      h('button', { class: 'btn small danger', onclick: () => decide(r, false) }, '不同意')))]
+}
+async function decide(r, approve) {
+  try {
+    const res = await call('mcp_decide_change', { p_request_id: r.request_id, p_approve: approve, p_idempotency_key: idem() })
+    toast(approve ? (r.kind === 'cancel' ? '已同意取消' + (res.waitlist_offered?.length ? `，空位推给了 ${res.waitlist_offered.map((w) => w.name).join('、')}` : '') : '已同意改期') : '已拒绝，原预约不变')
+    render()
+  } catch (e) { fail(e) }
+}
+
+// ── 候补 ────────────────────────────────────────────────
+function waitlistView(wl) {
+  if (!wl.length) return h('div', { class: 'card' }, h('p', { class: 'muted' }, '候补名单是空的。'))
+  return [h('p', { class: 'muted' }, '有人取消时，系统会按排队顺序把空位推给同项目的候补病人。也可以直接帮他约。'),
+    ...wl.map((w) => h('div', { class: 'appt-card' },
+      h('div', { class: 'row between' },
+        h('div', {}, h('span', { class: 'who' }, w.name), kindTag(w.kind),
+          w.status === 'offered' ? h('span', { class: 'tag warn' }, '已推送空位') : null),
+        h('a', { class: 'meta', href: 'tel:' + w.phone }, fmtPhone(w.phone))),
+      h('div', { class: 'meta' }, (w.preferred_date ? '想约 ' + fmtLocal(w.preferred_date) : '日期不限') + ' · 排队于 ' + fmtLocal(w.joined_local)),
+      w.note ? h('div', { class: 'report' }, w.note) : null,
+      h('button', { class: 'btn small', onclick: () => bookModal({ date: w.preferred_date || S.ctx.today, name: w.name, phone: w.phone, kind: w.kind }) }, '帮他约'),
+      h('button', { class: 'btn small secondary', onclick: async () => { try { await call('mcp_remove_from_waitlist', { p_waitlist_id: w.waitlist_id }); toast('已移出'); render() } catch (e) { fail(e) } } }, '移出')))]
+}
+
+// ── 消息 ────────────────────────────────────────────────
+function msgText(n) {
+  const c = S.settings.clinic.name_zh
+  const p = n.payload || {}
+  const en = n.language === 'en'
+  const k = p.kind ? (en ? { acupuncture: 'Acupuncture', herbal: 'Herbal consult', both: 'Acupuncture + Herbal' }[p.kind] : kindLabel(p.kind)) : ''
+  const t = (x) => (x ? (en ? x.replace('T', ' ') : fmtLocal(x)) : '')
+  const book = `${location.origin}/b/${S.settings.clinic.slug}`
+  switch (n.template) {
+    case 'booking_confirmed': return en ? `[${S.settings.clinic.name_en}] You're booked: ${k}, ${t(p.starts_local)}. To reschedule or cancel, use the link from your booking.` : `【${c}】您已预约${k}，${t(p.starts_local)}。改期或取消请用预约时的链接。`
+    case 'rescheduled': return en ? `[${S.settings.clinic.name_en}] Your appointment moved from ${t(p.from_local)} to ${t(p.to_local)}.` : `【${c}】您的预约已从 ${t(p.from_local)} 改到 ${t(p.to_local)}。`
+    case 'cancelled': return en ? `[${S.settings.clinic.name_en}] Your appointment on ${t(p.starts_local)} has been cancelled.` : `【${c}】您 ${t(p.starts_local)} 的预约已取消。${p.reason ? '原因：' + p.reason : ''}`
+    case 'waitlist_offer': return en ? `[${S.settings.clinic.name_en}] A spot opened: ${k}, ${t(p.starts_local)}. Book now: ${book}` : `【${c}】有空位了：${t(p.starts_local)} ${k}。先约先得：${book}`
+    case 'change_declined': return en ? `[${S.settings.clinic.name_en}] Your request could not be accepted; your appointment on ${t(p.starts_local)} stays.` : `【${c}】医生没能同意您的${p.kind === 'cancel' ? '取消' : '改期'}申请，原预约 ${t(p.starts_local)} 不变。`
+    default: return n.template
+  }
+}
+async function messagesView() {
+  const list = await call('mcp_notifications', { p_limit: 40 })
+  return [h('div', { class: 'demo-bar' }, h('span', {}, '短信 / 微信渠道还没接通。下面是系统本来会发给病人的消息，接通后会自动发出。')),
+    list.length ? list.map((n) => h('div', { class: 'appt-card' },
+      h('div', { class: 'row between' }, h('b', {}, `发给 ${n.patient_name || ''} ${fmtPhone(n.to_phone)}`), h('span', { class: 'meta' }, fmtLocal(n.created_local))),
+      h('div', { class: 'sms' }, msgText(n)))) : h('div', { class: 'card' }, h('p', { class: 'muted' }, '还没有消息。在日程里改期、取消，或者让病人在网上预约，这里就会出现。'))]
+}
+
+// ── 账单 ────────────────────────────────────────────────
+async function statsView() {
+  const today = S.ctx.today
+  const [last7, last30] = await Promise.all([call('mcp_summary', { p_from: addDays(today, -6), p_to: today }), call('mcp_summary', { p_from: addDays(today, -29), p_to: today })])
+  const card = (title, s) => h('div', { class: 'card' }, h('h2', {}, title + `（${s.from} 至 ${s.to}）`),
+    h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('b', {}, s.booked), '预约'),
+      h('div', { class: 'stat' }, h('b', {}, s.attended), '已到诊'),
+      h('div', { class: 'stat' }, h('b', {}, s.no_show), '没来'),
+      h('div', { class: 'stat' }, h('b', {}, s.cancelled), '取消'),
+      h('div', { class: 'stat' }, h('b', {}, s.online_share == null ? '–' : Math.round(s.online_share * 100) + '%'), '线上预约'),
+      h('div', { class: 'stat' }, h('b', {}, s.waitlist_fills), '候补补位'),
+      h('div', { class: 'stat' }, h('b', {}, s.first_visits), '新病人'),
+      h('div', { class: 'stat' }, h('b', {}, s.upcoming), '还没到时间'),
+      h('div', { class: 'stat' }, h('b', {}, '$' + s.fee_total_cad), '服务费')),
+    h('p', { class: 'muted' }, s.fee_note))
+  const m = last30.month_to_date
+  return [h('div', { class: 'card ok' }, h('h2', {}, '本月账单（' + m.from + ' 起）'),
+      h('p', {}, `已到诊 ${m.attended} 个，应付 `, h('b', {}, '$' + m.fee_cad)), h('p', { class: 'muted' }, last30.fee_note)),
+    card('最近 7 天', last7), card('最近 30 天', last30)]
+}
+
+// ── 设置 ────────────────────────────────────────────────
+async function settingsView() {
+  const st = await call('mcp_settings')
+  S.settings = st
+  const keys = await call('mcp_keys')
+  const bookUrl = `${location.origin}/b/${st.clinic.slug}`
+  const mcpUrl = `${location.origin}/api/mcp`
+
+  // 预约链接 + 二维码
+  const qrBox = h('div', { class: 'qr' })
+  try {
+    const q = qrcode(0, 'M'); q.addData(bookUrl); q.make()
+    qrBox.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true })
+  } catch { qrBox.textContent = '二维码加载失败，可以直接把链接发给病人。' }
+  const linkCard = h('div', { class: 'card print-area' },
+    h('h2', {}, '病人预约链接和二维码'),
+    h('p', { class: 'muted' }, '贴在前台、发到微信群，病人扫码就能约，不用下载、不用注册。'),
+    qrBox,
+    h('p', { style: 'text-align:center;font-weight:700;margin:4px 0' }, st.clinic.name_zh + ' · 扫码预约'),
+    h('div', { class: 'keybox', style: 'text-align:center' }, bookUrl),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small secondary', onclick: () => navigator.clipboard?.writeText(bookUrl).then(() => toast('已复制')) }, '复制链接'),
+      h('button', { class: 'btn small secondary', onclick: () => print() }, '打印二维码'),
+      h('a', { class: 'btn small secondary', href: bookUrl, target: '_blank', style: 'text-decoration:none' }, '打开预约页')))
+
+  // Muse 连接
+  const keyList = h('div', {}, keys.map((k) => h('div', { class: 'row between appt' },
+    h('div', {}, h('b', {}, k.label), ' ', h('span', { class: 'meta' }, k.prefix + '…'), k.is_current ? h('span', { class: 'tag' }, '当前在用') : null,
+      h('div', { class: 'meta' }, '最近使用：' + (k.last_used_local ? fmtLocal(k.last_used_local) : '还没用过'))),
+    k.is_current || st.clinic.is_demo ? null : h('button', { class: 'btn small danger', onclick: async () => {
+      if (!confirm(`吊销「${k.label}」？用这把 key 的 Muse 会立刻断开。`)) return
+      try { await call('mcp_revoke_key', { p_prefix: k.prefix }); toast('已吊销'); render() } catch (e) { fail(e) }
+    } }, '吊销'))))
+  const newKeyOut = h('div')
+  const museCard = h('div', { class: 'card' },
+    h('h2', {}, '连接 Muse'),
+    h('ol', {},
+      h('li', {}, '在 Muse 里添加自定义连接（custom connector）'),
+      h('li', {}, '地址填：', h('div', { class: 'keybox' }, mcpUrl)),
+      h('li', {}, '认证方式选 Bearer，把下面生成的 key 粘进去'),
+      h('li', {}, '在 Muse 里问一句"我今天什么安排？"试试')),
+    st.clinic.is_demo
+      ? h('p', { class: 'muted' }, '示范诊所的 key 是公开的：', h('span', { class: 'keybox' }, CONFIG.demoKey))
+      : h('button', { class: 'btn', onclick: async () => {
+          const label = prompt('给这把 key 起个名字', 'Muse')
+          if (label === null) return
+          try {
+            const r = await call('mcp_mint_key', { p_label: label })
+            newKeyOut.replaceChildren(h('div', { class: 'demo-bar', style: 'display:block' },
+              h('b', {}, '新 key（只显示这一次，请马上粘到 Muse 里）：'), h('div', { class: 'keybox' }, r.key),
+              h('button', { class: 'btn small secondary', onclick: () => navigator.clipboard?.writeText(r.key).then(() => toast('已复制')) }, '复制')))
+            keyList.replaceChildren(...(await call('mcp_keys')).map((k) => h('div', { class: 'appt' }, h('b', {}, k.label), ' ', h('span', { class: 'meta' }, k.prefix + '…'))))
+          } catch (e) { fail(e) }
+        } }, '生成新的 Muse key'),
+    newKeyOut, h('h2', { style: 'margin-top:14px' }, '有效的 key'), keyList)
+
+  // 出诊设置
+  const cap = h('input', { type: 'text', value: st.practitioner.capacity, inputmode: 'numeric', style: 'max-width:120px' })
+  const svcRows = ['acupuncture', 'herbal', 'both'].map((k) => {
+    const s = st.services.find((x) => x.kind === k) || { kind: k, duration_minutes: 45, active: false }
+    const on = h('input', { type: 'checkbox' }); on.checked = s.active
+    const dur = h('input', { type: 'text', value: s.duration_minutes, inputmode: 'numeric', style: 'max-width:90px' })
+    return { k, on, dur, el: h('label', { class: 'check' }, on, kindLabel(k), dur, '分钟') }
+  })
+  const hourRows = [1, 2, 3, 4, 5, 6, 0].map((wd) => {
+    const hs = st.hours.filter((x) => x.weekday === wd)
+    const am = h('input', { type: 'text', value: hs[0] ? `${hs[0].start}-${hs[0].end}` : '', placeholder: '休息' })
+    const pm = h('input', { type: 'text', value: hs[1] ? `${hs[1].start}-${hs[1].end}` : '', placeholder: '休息' })
+    return { wd, am, pm }
+  })
+  const err = h('div', { class: 'error' })
+  const setCard = h('div', { class: 'card' },
+    h('h2', {}, '出诊设置'),
+    h('label', { class: 'field' }, '床位数（同一时间最多接几位）'), cap,
+    h('p', { class: 'muted' }, '针灸留针时可以去看下一位，所以按床位放号，不是一对一。'),
+    h('label', { class: 'field' }, '服务和时长'), h('div', { class: 'choices' }, svcRows.map((r) => r.el)),
+    h('label', { class: 'field' }, '每周出诊时间（如 09:00-12:00，空着 = 休息）'),
+    h('div', { class: 'hours' }, h('b', {}, ''), h('b', {}, '上午段'), h('b', {}, '下午段'),
+      hourRows.flatMap((r) => [h('span', {}, '周' + WD[r.wd]), r.am, r.pm])),
+    h('button', { class: 'btn', onclick: async () => {
+      err.textContent = ''
+      const hours = []
+      for (const r of hourRows) for (const inp of [r.am, r.pm]) {
+        const v = inp.value.trim()
+        if (!v) continue
+        const m = /^(\d{1,2}):(\d{2})\s*[-–~至到]\s*(\d{1,2}):(\d{2})$/.exec(v)
+        if (!m) { err.textContent = `周${WD[r.wd]}的"${v}"看不懂，请写成 09:00-12:00`; return }
+        hours.push({ weekday: r.wd, start: `${m[1].padStart(2, '0')}:${m[2]}`, end: `${m[3].padStart(2, '0')}:${m[4]}` })
+      }
+      try {
+        S.settings = await call('mcp_update_settings', {
+          p_capacity: parseInt(cap.value, 10),
+          p_services: svcRows.map((r) => ({ kind: r.k, duration_minutes: parseInt(r.dur.value, 10), active: r.on.checked })),
+          p_hours: hours,
+        })
+        toast('已保存，预约页马上生效')
+      } catch (e) { err.textContent = errText(e) }
+    } }, '保存设置'), err)
+
+  const b = st.billing || {}
+  const planText = { pilot: '免费试点', active: '正式使用', paused: '已暂停' }[b.plan] || b.plan
+  const billCard = h('div', { class: 'card' },
+    h('h2', {}, '我的方案'),
+    h('p', {}, h('b', {}, planText), b.plan === 'pilot' && b.pilot_ends_on ? `，到 ${fmtLocal(b.pilot_ends_on)}` : ''),
+    h('p', { class: 'muted' }, `正式使用后：每个已到诊的预约 $${Number(b.fee_per_visit_cad).toFixed(2)}，取消和没来的不收；`
+      + (b.monthly_cap_cad == null ? '月封顶待定。' : `每月最多 $${b.monthly_cap_cad}。`) + '方案有疑问请联系我们。'))
+
+  return [linkCard, museCard, setCard, billCard]
+}
+
+// ── 启动 ────────────────────────────────────────────────
+if (key) boot().catch((e) => (e.code === 'invalid_key' ? loginView() : app.replaceChildren(h('p', { class: 'error' }, errText(e)))))
+else loginView()
+</script>
+</body>
+</html>

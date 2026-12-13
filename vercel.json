@@ -1,11 +1,44 @@
 {
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/b/:slug", "destination": "/book" },
-    { "source": "/m/:token", "destination": "/manage" }
+    {
+      "source": "/b/:slug",
+      "destination": "/book"
+    },
+    {
+      "source": "/m/:token",
+      "destination": "/manage"
+    }
   ],
   "headers": [
-    { "source": "/m/(.*)", "headers": [{ "key": "Referrer-Policy", "value": "no-referrer" }, { "key": "X-Robots-Tag", "value": "noindex" }] },
-    { "source": "/today", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }
+    {
+      "source": "/m/(.*)",
+      "headers": [
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/(doctor|muse|demo)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/today",
+      "destination": "/doctor",
+      "permanent": false
+    }
   ]
 }
