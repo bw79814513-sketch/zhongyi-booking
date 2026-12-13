@@ -80,7 +80,7 @@ const SCRIPTS = [
       const r = await tool('block_time', { from: `${tmr}T15:00`, reason: '下午有事', idempotency_key: idem() })
       let out = `好的，${fmtLocal(tmr)} 15:00 以后已经封掉，病人在网上约不到了。`
       if (r.existing_appointments_in_window.length) {
-        out += `\n\n不过这段时间里已经约了：${r.existing_appointments_in_window.map((a) => `${a.patient_name}（${hm(a.starts_local)} ${kindLabel(a.kind)}）`).join('、')}。要我帮她们改个时间吗？`
+        out += `\n\n不过这段时间里已经约了：${r.existing_appointments_in_window.map((a) => `${a.patient_name}（${hm(a.starts_local)} ${kindLabel(a.kind)}）`).join('、')}。要帮${r.existing_appointments_in_window.length > 1 ? '他们' : '这位'}改个时间吗？`
       }
       return out
     },
@@ -126,9 +126,9 @@ for (const s of SCRIPTS) {
     if (busy) return
     busy = true
     say('me', s.text)
-    const thinking = say('muse', '…')
-    try { thinking.textContent = await s.run() } catch (e) { thinking.textContent = '出错了：' + e.message }
-    thinking.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    let answer
+    try { answer = await s.run() } catch (e) { answer = '出错了：' + e.message }
+    say('muse', answer)
     busy = false
   } }, '“' + s.text + '”'))
 }
