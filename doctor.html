@@ -92,7 +92,7 @@ async function render() {
   try {
     const view = { today: todayView, week: weekView, requests: () => requestsView(reqs), waitlist: () => waitlistView(wl),
       messages: messagesView, stats: statsView, settings: settingsView }[S.tab]
-    body.replaceChildren(...[].concat(await view()))
+    body.replaceChildren(...[await view()].flat(Infinity).filter(Boolean))
   } catch (e) { fail(e) }
 }
 
