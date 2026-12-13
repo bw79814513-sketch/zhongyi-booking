@@ -494,7 +494,7 @@ async function settingsView() {
   const billCard = h('div', { class: 'card' },
     h('h2', {}, '我的方案'),
     h('p', {}, h('b', {}, planText), b.plan === 'pilot' && b.pilot_ends_on ? `，到 ${fmtLocal(b.pilot_ends_on)}` : ''),
-    h('p', { class: 'muted' }, `正式使用后：每个已到诊的预约 $${Number(b.fee_per_visit_cad).toFixed(2)}，取消和没来的不收；`
+    h('p', { class: 'muted' }, (b.plan === 'active' ? '收费：' : '试点结束后：') + `每个已到诊的预约 $${Number(b.fee_per_visit_cad).toFixed(2)}，取消和没来的不收；`
       + (b.monthly_cap_cad == null ? '月封顶待定。' : `每月最多 $${b.monthly_cap_cad}。`) + '方案有疑问请联系我们。'))
 
   return [linkCard, museCard, setCard, billCard]
