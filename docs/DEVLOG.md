@@ -31,3 +31,19 @@
 - `/api/mcp` 部署后要用真实 key 打一发，再去库里看 `connector_keys.last_used_at` 有没有变。
 - 示范诊所 `demo` 和测试 key `test-key-claude` 上线给真医生前要删掉 / 吊销。
 - 月封顶、谁拉医生谁做产品：待 partner 定。
+
+## 2026-12-13 · 上线 zhongyi-booking.vercel.app
+
+**做了什么**
+- 代码推到 GitHub `bw79814513-sketch/zhongyi-booking`，Vercel 项目 `zhongyi-booking` 从这个仓库部署。
+- 修路由：`cleanUrls` 打开后转发目标要写 `/book` 而不是 `/book.html`，第一次部署 `/b/demo` 是 404。
+- 改文案：去掉"预约前一天会提醒您""确认后会通知您"。通知还没真的发出，页面不能先承诺。候补改成"诊所会联系您"（医生在名单里能看到电话）。
+
+**线上验证**
+- 云浏览器走了一遍：`/b/demo` 选针灸 → 周一 14:00 → 勾疼痛 + 同意分享 → 预约成功；库里那一行和填的一字不差。
+- 同一位病人打开管理链接申请改到 15:30 → 页面显示"等待医生确认"。
+- 从 Vercel Sandbox 对线上 `/api/mcp` 发真实 JSON-RPC：initialize 200；错 key 401；get_schedule 看到这位病人和症状；list_change_requests 看到申请；decide_change_request 批准 → 库里预约变 15:30、申请 approved、`connector_keys.last_used_at` 更新。
+
+**下一步**
+- 在真实的 Muse 里加 custom connector 实测一次（地址 `https://zhongyi-booking.vercel.app/api/mcp`）。
+- 推 GitHub 不会自动部署（项目没连 Git 集成），要在 Vercel 后台 Connect Git Repository，或每次手动部署。
