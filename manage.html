@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>我的预约</title>
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+</head>
+<body>
+<div class="wrap" id="app"><p class="muted">加载中…</p></div>
+<script>
+const token = location.pathname.split('/').filter(Boolean)[1] || new URLSearchParams(location.search).get('t') || ''
+const app = document.getElementById('app')
+let appt = null
+let mode = null // null | 'reschedule'
+
+async function load() {
+  try {
+    appt = await rpc('public_appointment', { p_token: token })
+    render()
+  } catch (e) {
+    app.replaceChildren(h('p', { class: 'error' }, errText(e)))
+  }
+}
+
+function render() {
+  const c = appt.clinic
+  const parts = [h('header', { class: 'top' },
+    h('div', {}, h('h1', {}, t('manage_title')), h('div', { class: 'sub' }, LANG === 'zh' ? c.name_zh : c.name_en)),
+    h('button', { class: 'lang', onclick: () => { setLang(LANG === 'zh' ? 'en' : 'zh'); render() } }, t('lang_switch')))]
+
+  const info = h('div', { class: 'card' },
+    h('p', { style: 'font-size:1.3rem;font-weight:700;margin:0' }, fmtLocal(appt.starts_local)),
+    h('p', {}, kindLabel(appt.kind), ' · ', LANG === 'zh' ? appt.practitioner.name_zh : appt.practitioner.name_en,
+      h('span', { class: 'tag' + (appt.status === 'cancelled' ? ' bad' : '') }, t('status_' + appt.status))),
+    c.address ? h('p', { class: 'muted' }, c.address) : null,
+    c.phone ? h('p', { class: 'muted' }, t('call_clinic') + '：', h('a', { href: 'tel:' + c.phone }, c.phone)) : null)
+  parts.push(info)
+
+  const upcoming = appt.status === 'booked'
+  if (appt.pending_request) {
+    const pr = appt.pending_request
+    parts.push(h('div', { class: 'card' }, h('p', {}, pr.kind === 'cancel'
+      ? t('req_pending_cancel') : t('req_pending_reschedule').replace('{t}', fmtLocal(pr.new_starts_local)))))
+  } else if (appt.last_decision && appt.last_decision.status === 'declined' && upcoming) {
+    parts.push(h('div', { class: 'card' }, h('p', {}, t('req_declined'))))
+  }
+
+  if (upcoming) {
+    const err = h('div', { class: 'error' })
+    if (mode === 'reschedule') {
+      let picked = null
+      const send = h('button', { class: 'btn', type: 'button', disabled: true, onclick: async () => {
+        send.disabled = true
+        try {
+          appt = await rpc('public_request_change', { p_token: token, p_kind: 'reschedule', p_new_starts_at: picked.starts_at })
+          mode = null
+          render()
+        } catch (e) { err.textContent = errText(e); send.disabled = false }
+      } }, t('send_request'))
+      parts.push(h('div', { class: 'card' }, h('h2', {}, t('pick_new_time')),
+        timePicker({ practitioner: appt.practitioner, kind: appt.kind, tz: appt.clinic.timezone, onPick: (s) => { picked = s; send.disabled = !s } }),
+        send, err,
+        h('button', { class: 'btn secondary', type: 'button', onclick: () => { mode = null; render() } }, '←')))
+    } else {
+      parts.push(h('div', { class: 'card' },
+        h('p', { class: 'muted' }, t('req_note')),
+        h('button', { class: 'btn secondary', type: 'button', onclick: () => { mode = 'reschedule'; render() } }, t('req_reschedule')),
+        h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+          if (!confirm(t('confirm_cancel'))) return
+          try {
+            appt = await rpc('public_request_change', { p_token: token, p_kind: 'cancel', p_new_starts_at: null })
+            render()
+          } catch (e) { err.textContent = errText(e) }
+        } }, t('req_cancel')), err))
+    }
+  }
+  app.replaceChildren(...parts)
+}
+
+setLang(LANG)
+load()
+</script>
+</body>
+</html>

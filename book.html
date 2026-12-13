@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在线预约</title>
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+</head>
+<body>
+<div class="wrap" id="app"><p class="muted">加载中…</p></div>
+<script>
+const slug = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || new URLSearchParams(location.search).get('c') || '')
+const state = { data: null, practitioner: null, kind: null, slot: null, symptoms: new Set(), view: 'book', done: null, waitDay: null }
+const app = document.getElementById('app')
+
+async function load() {
+  try {
+    state.data = await rpc('public_clinic', { p_slug: slug })
+  } catch (e) {
+    app.replaceChildren(h('p', { class: 'error' }, errText(e)))
+    return
+  }
+  if (!state.data) { app.replaceChildren(h('p', { class: 'error' }, t('not_found'))); return }
+  if (state.data.practitioners.length === 1) state.practitioner = state.data.practitioners[0]
+  render()
+}
+
+function header() {
+  const c = state.data.clinic
+  return h('header', { class: 'top' },
+    h('div', {}, h('h1', {}, LANG === 'zh' ? c.name_zh : c.name_en),
+      h('div', { class: 'sub' }, [c.address, c.phone].filter(Boolean).join(' · '))),
+    h('button', { class: 'lang', onclick: () => { setLang(LANG === 'zh' ? 'en' : 'zh'); render() } }, t('lang_switch')))
+}
+
+function symptomOptions() {
+  const all = state.data.symptoms.filter((s) => state.kind === 'both' || s.kind === state.kind)
+  const seen = new Map()
+  for (const s of all) if (!seen.has(s.code)) seen.set(s.code, s)
+  return [...seen.values()]
+}
+
+function render() {
+  document.title = (LANG === 'zh' ? state.data.clinic.name_zh : state.data.clinic.name_en) + ' · ' + (LANG === 'zh' ? '在线预约' : 'Book online')
+  const parts = [header()]
+  if (state.view === 'done') parts.push(doneView())
+  else if (state.view === 'waitlist') parts.push(waitlistView())
+  else parts.push(...bookView())
+  parts.push(h('footer', {}, LANG === 'zh' ? '只用于预约，不做诊断' : 'For booking only — not medical advice'))
+  app.replaceChildren(...parts)
+}
+
+function bookView() {
+  const out = []
+  let step = 1
+  const ps = state.data.practitioners
+  if (ps.length > 1) {
+    out.push(h('div', { class: 'card' }, h('h2', {}, h('span', { class: 'step' }, step++), t('choose_doctor')),
+      h('div', { class: 'choices' }, ps.map((p) => h('button', {
+        class: 'choice' + (state.practitioner?.id === p.id ? ' on' : ''), type: 'button',
+        onclick: () => { state.practitioner = p; state.kind = null; state.slot = null; render() },
+      }, LANG === 'zh' ? p.name_zh : p.name_en)))))
+  }
+  if (!state.practitioner) return out
+
+  out.push(h('div', { class: 'card' }, h('h2', {}, h('span', { class: 'step' }, step++), t('choose_service')),
+    h('div', { class: 'choices cols-3' }, state.practitioner.services.map((s) => h('button', {
+      class: 'choice' + (state.kind === s.kind ? ' on' : ''), type: 'button',
+      onclick: () => { state.kind = s.kind; state.slot = null; state.symptoms.clear(); render() },
+    }, kindLabel(s.kind), h('small', {}, `${s.duration_minutes} ${t('minutes')}`))))))
+  if (!state.kind) return out
+
+  const picker = timePicker({
+    practitioner: state.practitioner, kind: state.kind, tz: state.data.clinic.timezone,
+    onPick: (s) => { state.slot = s; updateSubmit() },
+  })
+  picker.addEventListener('empty', (e) => { state.waitDay = e.detail })
+  out.push(h('div', { class: 'card' }, h('h2', {}, h('span', { class: 'step' }, step++), t('choose_time')), picker,
+    h('button', { class: 'btn secondary', type: 'button', onclick: () => { state.view = 'waitlist'; render() } }, t('join_waitlist'))))
+
+  const consent = h('input', { type: 'checkbox', id: 'consent' })
+  const desc = h('textarea', { id: 'desc', placeholder: t('describe_ph'), maxlength: 1000 })
+  const checks = h('div', { class: 'checks' }, symptomOptions().map((s) => {
+    const box = h('input', { type: 'checkbox', onchange: (e) => e.target.checked ? state.symptoms.add(s.code) : state.symptoms.delete(s.code) })
+    if (state.symptoms.has(s.code)) box.checked = true
+    return h('label', { class: 'check' }, box, LANG === 'zh' ? s.zh : s.en)
+  }))
+  out.push(h('div', { class: 'card' }, h('h2', {}, h('span', { class: 'step' }, step++), t('symptoms')), checks,
+    h('label', { class: 'field', for: 'desc' }, t('describe')), desc,
+    h('label', { class: 'consent' }, consent, h('span', {}, t('consent'))),
+    h('p', { class: 'muted' }, t('consent_off'))))
+
+  const name = h('input', { type: 'text', id: 'name', autocomplete: 'name', maxlength: 60 })
+  const phone = h('input', { type: 'tel', id: 'phone', autocomplete: 'tel', placeholder: t('phone_ph') })
+  const err = h('div', { class: 'error' })
+  const submit = h('button', { class: 'btn', type: 'button', id: 'submit', disabled: true, onclick: async () => {
+    err.textContent = ''
+    submit.disabled = true
+    try {
+      const r = await rpc('public_book', {
+        p_practitioner: state.practitioner.id, p_kind: state.kind, p_starts_at: state.slot.starts_at,
+        p_name: name.value, p_phone: phone.value, p_language: LANG,
+        p_symptoms: [...state.symptoms], p_description: desc.value, p_consent: consent.checked,
+      })
+      state.done = r
+      state.view = 'done'
+      render()
+      scrollTo(0, 0)
+    } catch (e) {
+      err.textContent = errText(e)
+      submit.disabled = false
+    }
+  } }, t('submit'))
+  out.push(h('div', { class: 'card' }, h('h2', {}, h('span', { class: 'step' }, step++), t('your_info')),
+    h('label', { class: 'field', for: 'name' }, t('name')), name,
+    h('label', { class: 'field', for: 'phone' }, t('phone')), phone, submit, err))
+  setTimeout(updateSubmit)
+  return out
+}
+
+function updateSubmit() {
+  const b = document.getElementById('submit')
+  if (b) b.disabled = !state.slot
+}
+
+function doneView() {
+  const link = `${location.origin}/m/${state.done.manage_token}`
+  const copyBtn = h('button', { class: 'btn secondary', type: 'button', onclick: async () => {
+    try { await navigator.clipboard.writeText(link); copyBtn.textContent = t('copied') } catch {}
+  } }, t('copy'))
+  return h('div', { class: 'card ok' },
+    h('h2', {}, '✓ ' + t('booked_title')),
+    h('p', {}, h('b', {}, t('booked_when') + '：'), fmtLocal(state.done.starts_local), ' · ', kindLabel(state.done.kind)),
+    h('p', {}, h('b', {}, LANG === 'zh' ? '医生：' : 'Practitioner: '), LANG === 'zh' ? state.practitioner.name_zh : state.practitioner.name_en),
+    h('p', {}, t('booked_save')),
+    h('div', { class: 'link-box' }, h('a', { href: link }, link)),
+    copyBtn,
+    h('p', { class: 'muted' }, t('reminder_note')))
+}
+
+function waitlistView() {
+  const name = h('input', { type: 'text', id: 'wname', maxlength: 60 })
+  const phone = h('input', { type: 'tel', id: 'wphone', placeholder: t('phone_ph') })
+  const date = h('input', { type: 'date', id: 'wdate', value: state.waitDay || '' })
+  const note = h('input', { type: 'text', id: 'wnote', maxlength: 300 })
+  const err = h('div', { class: 'error' })
+  const card = h('div', { class: 'card' },
+    h('h2', {}, t('waitlist_title') + ' · ' + kindLabel(state.kind)),
+    h('p', { class: 'muted' }, t('waitlist_desc')),
+    h('label', { class: 'field', for: 'wname' }, t('name')), name,
+    h('label', { class: 'field', for: 'wphone' }, t('phone')), phone,
+    h('label', { class: 'field', for: 'wdate' }, t('preferred_date')), date,
+    h('label', { class: 'field', for: 'wnote' }, t('note')), note)
+  const submit = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    err.textContent = ''
+    submit.disabled = true
+    try {
+      await rpc('public_join_waitlist', {
+        p_practitioner: state.practitioner.id, p_kind: state.kind, p_name: name.value, p_phone: phone.value,
+        p_language: LANG, p_preferred_date: date.value || null, p_note: note.value,
+      })
+      card.replaceChildren(h('h2', {}, '✓ ' + t('waitlist_title')), h('p', {}, t('waitlist_done')))
+      card.classList.add('ok')
+    } catch (e) {
+      err.textContent = errText(e)
+      submit.disabled = false
+    }
+  } }, t('waitlist_submit'))
+  const back = h('button', { class: 'btn secondary', type: 'button', onclick: () => { state.view = 'book'; render() } }, '←')
+  card.append(submit, err, back)
+  return card
+}
+
+setLang(LANG)
+load()
+</script>
+</body>
+</html>

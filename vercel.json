@@ -1,0 +1,12 @@
+{
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/b/:slug", "destination": "/book.html" },
+    { "source": "/m/:token", "destination": "/manage.html" },
+    { "source": "/today", "destination": "/today.html" }
+  ],
+  "headers": [
+    { "source": "/m/(.*)", "headers": [{ "key": "Referrer-Policy", "value": "no-referrer" }, { "key": "X-Robots-Tag", "value": "noindex" }] },
+    { "source": "/today", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }
+  ]
+}

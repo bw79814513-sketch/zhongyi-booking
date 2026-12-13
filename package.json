@@ -1,0 +1,7 @@
+{
+  "name": "zhongyi-booking",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "在线预约：中医诊所预约系统，可连接 Muse（MCP）"
+}
