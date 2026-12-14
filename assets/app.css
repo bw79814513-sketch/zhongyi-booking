@@ -84,7 +84,7 @@ header.top .sub { color: var(--gold-light); font-size: .85rem; margin-top: 2px; 
 .check:has(input:checked) { border-color: var(--vermilion); background: #fbeee4; }
 .check input { width: 22px; height: 22px; accent-color: var(--vermilion); flex: 0 0 auto; }
 label.field { display: block; margin: 14px 0 6px; font-weight: 600; color: var(--vermilion-2); }
-input[type=text], input[type=tel], input[type=date], input[type=password], textarea, select {
+input[type=text], input[type=tel], input[type=date], input[type=password], input[type=email], input[type=number], input[type=month], textarea, select {
   width: 100%; font-size: 1rem; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff;
   font-family: inherit; color: var(--text); }
 input:focus, textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201,162,74,.28); }
@@ -189,3 +189,20 @@ ol li { margin-bottom: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media print { body { background: #fff; } body * { visibility: hidden; } .print-area, .print-area * { visibility: visible; } .print-area { position: absolute; inset: 0; box-shadow: none; border: 0; } }
+
+/* ── 账簿：月结明细、后台列表 ─────────────────────────── */
+table.ledger { width: 100%; border-collapse: collapse; font-size: 15px; margin: 8px 0 4px; }
+table.ledger th { text-align: left; font-weight: 700; color: var(--muted); font-size: 13px; padding: 6px 8px; border-bottom: 2px solid var(--line); }
+table.ledger td { padding: 8px; border-bottom: 1px dashed var(--line); vertical-align: top; }
+table.ledger td.num, table.ledger th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.ledger tr.off td { color: var(--muted); }
+table.ledger tfoot td { border-bottom: 0; border-top: 2px solid var(--text); font-weight: 700; }
+.ledger-wrap { overflow-x: auto; }
+.total { font-family: 'Noto Serif SC', serif; font-size: 34px; color: var(--vermilion); line-height: 1.1; margin: 4px 0; }
+.card-chip { display: inline-block; padding: 3px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--tint); font-variant-numeric: tabular-nums; }
+.app-item { border-top: 1px solid var(--line); padding: 12px 0; }
+.app-item:first-of-type { border-top: 0; }
+.app-item .who { font-size: 18px; font-weight: 700; }
+.inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.inline-form input, .inline-form select { width: auto; flex: 1 1 140px; margin: 0; }
+.inline-form .btn { width: auto; margin: 0; }

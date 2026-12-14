@@ -66,3 +66,33 @@
 - 临时客户"隔离测试诊所"（slug isolation-test）的删除需要在 Supabase 确认，没等到确认，还在库里，待删。
 - 修：候补推送会推被封掉的时间（0006）。演示里先封明天 15:00 以后、再把王阿姨从 15:00 改走，结果把 15:00 推给了林女士。现在只推出诊时间内、没被封的空位。
 - 修：工作台日程卡片显示成 "[object HTMLDivElement]"（嵌套数组没展开），截图才发现，语法检查和构建都看不出来。
+
+## 2026-12-13 · 医生申请开通 + 月结扣款
+
+**为什么**：医生看完演示觉得好，需要一个能自己去的地方；每位医生是一个 B 端客户，要能对账、收钱。决定：申请后我们审核再开通；Stripe 自动扣卡；先不设月封顶；新申请邮件发 bw79814513@gmail.com。
+
+**做了什么**
+- `/join` 申请页 → `/api/apply` → `public_apply`（同一电话一天最多 3 次）→ 有 `RESEND_API_KEY` 就发邮件提醒。入口：首页、`/demo`（带二维码）、`/muse`、工作台登录页。
+- `/admin` 后台（管理员 key 登录，库里只存哈希；key 由你们自己在 SQL 编辑器跑 `select admin_mint_admin_key('名字')` 生成）：
+  - 开通申请：填预约链接名 + 试点天数 → `adm_approve` 调 `admin_onboard`，页面上显示一次预约链接和医生 key。
+  - 客户：方案、试点到期、单价、本月到诊/应收、是否绑卡、Muse 最近使用时间。
+  - 月结对账：选月份、出账/重新出账、标记已收/免收。
+- 月结单 `statements` + `statement_lines`：到诊明细的快照（病人名只留姓）。试点期内的到诊照样列，金额 0。已开票/已收/已免/扣款失败的不会被重新出账覆盖。
+- 工作台「账单」：本月或往月的总额、逐条明细、状态，"绑定银行卡"走 Stripe Checkout（setup 模式），卡号只在 Stripe 页上填。
+- `/api/billing`、`/api/stripe-webhook`（签名校验，处理绑卡/已付/扣款失败，其余事件回包写 `ignored`）、`/api/cron-billing`（每月 1 号出账，5 号开票自动扣卡；中间 4 天给医生核对）。
+- 写回数据库用服务密钥（`svc_*` 函数，库里存哈希，Vercel 环境变量 `SERVICE_SECRET`）。依然不用 service-role key。
+
+**遇到的问题**
+- `_close_month` 返回 `[null, null]`：`_statement_json` 是 stable，和 `_lock_statement` 写在同一个表达式里，用的是插入前的快照，看不到刚插的账单。拆成两条语句（0008）。
+- 申请时勾了针灸和中药，开通后"针灸＋中药"被关了。0008 改成两样都勾就开着。
+
+**验证**
+- anon：`adm_*` 错 key → not_admin；`svc_*` 错密钥 → not_service；`admin_mint_admin_key`、读 applications 表、调 `_close_month` → 42501。
+- 在回滚的事务里：申请 → 开通 → 重复开通被拒 → 客户列表出现 → 当月出账被拒（month_open）。0008 之后的完整出账/开票/已付链路测试，Supabase 在等用户确认，没跑成。
+- webhook 签名：正确签名 true；改一个字节、超过 5 分钟、没配密钥都 false。
+- 示范诊所本月账单：19 个到诊、$95，明细 19 行。
+
+**下一步 / 需要人做的**
+- Stripe：注册、拿 secret key 和 webhook secret，**自己**填进 Vercel 环境变量 `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`；webhook 地址 `/api/stripe-webhook`，事件选 `checkout.session.completed`、`invoice.paid`、`invoice.payment_failed`。
+- Resend：注册，`RESEND_API_KEY` 填进 Vercel。没配之前，申请照样进库，只是不发邮件，去 `/admin` 看。
+- 测试申请（测试申请诊所 / 测试医生）还在 applications 里，状态 new，可以在 `/admin` 点"不开通"。

@@ -48,7 +48,17 @@
 
   <div class="card">
     <h2>收费怎么讲</h2>
-    <p>只对<b>实际到诊</b>的预约收费，每个 $5，取消和没来的不收；可以设月封顶。先免费试点 2–4 周，我们上门把 Muse 连好、把号放好，医生零学习成本。试点结束看四个数：线上预约占比、no-show 变化、空档补位次数、每天省下的回消息时间。</p>
+    <p>只对<b>实际到诊</b>的预约收费，每个 $5，取消和没来的不收。先免费试点 4 周，我们上门把 Muse 连好、把号放好，医生零学习成本。试点结束看四个数：线上预约占比、no-show 变化、空档补位次数、每天省下的回消息时间。</p>
+    <p>每月 1 号出一张明细，医生在工作台「账单」里逐条核对，5 号自动从绑定的卡扣款。</p>
+  </div>
+
+  <div class="card ok">
+    <h2>医生觉得好，怎么开通</h2>
+    <p>让医生扫这个码或打开 <b id="joinurl"></b>，填诊所名、电话、邮箱，两分钟。我们收到邮件后审核、打电话约上门。</p>
+    <div class="row" style="align-items:center;gap:18px">
+      <div class="qr" id="qrjoin" style="flex:0 0 auto"></div>
+      <a class="btn" href="/join" style="flex:1;min-width:200px">申请开通</a>
+    </div>
   </div>
   <footer>示范诊所的数据都是虚构的</footer>
 </div>
@@ -59,6 +69,11 @@ try {
   const q = qrcode(0, 'M'); q.addData(location.origin + '/b/demo'); q.make()
   document.getElementById('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true })
 } catch { document.getElementById('qr').textContent = location.origin + '/b/demo' }
+document.getElementById('joinurl').textContent = location.host + '/join'
+try {
+  const q = qrcode(0, 'M'); q.addData(location.origin + '/join'); q.make()
+  document.getElementById('qrjoin').innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })
+} catch {}
 document.getElementById('reset').addEventListener('click', async (e) => {
   e.target.disabled = true
   try {

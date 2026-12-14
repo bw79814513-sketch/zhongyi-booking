@@ -25,7 +25,7 @@
       ]
     },
     {
-      "source": "/(doctor|muse|demo)",
+      "source": "/(doctor|muse|demo|admin|join)",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -39,6 +39,16 @@
       "source": "/today",
       "destination": "/doctor",
       "permanent": false
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron-billing?step=close",
+      "schedule": "0 16 1 * *"
+    },
+    {
+      "path": "/api/cron-billing?step=invoice",
+      "schedule": "0 17 5 * *"
     }
   ]
 }

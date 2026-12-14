@@ -56,6 +56,7 @@ function loginView(msg) {
         } catch (e) { err.textContent = e.code === 'invalid_key' ? 'key 不对，请检查' : errText(e) }
       } }, '进入'), err,
       h('p', { class: 'muted' }, 'key 只保存在这台设备的浏览器里。没有 key？开通时我们会上门给您。'),
+      h('a', { class: 'btn', href: '/join' }, '我是医生，申请开通'),
       h('a', { class: 'btn secondary', href: '/doctor?demo', style: 'text-align:center;text-decoration:none' }, '先看看示范诊所')))
 }
 
@@ -385,10 +386,63 @@ async function statsView() {
       h('div', { class: 'stat' }, h('b', {}, s.upcoming), '还没到时间'),
       h('div', { class: 'stat' }, h('b', {}, '$' + s.fee_total_cad), '服务费')),
     h('p', { class: 'muted' }, s.fee_note))
-  const m = last30.month_to_date
-  return [h('div', { class: 'card ok' }, h('h2', {}, '本月账单（' + m.from + ' 起）'),
-      h('p', {}, `已到诊 ${m.attended} 个，应付 `, h('b', {}, '$' + m.fee_cad)), h('p', { class: 'muted' }, last30.fee_note)),
-    card('最近 7 天', last7), card('最近 30 天', last30)]
+  return [await statementCard(), card('最近 7 天', last7), card('最近 30 天', last30)]
+}
+
+const STMT_STATUS = { open: '本月进行中', locked: '已出账，5 号自动扣款', invoiced: '扣款中', paid: '已付', failed: '扣款没成功，我们会联系您', waived: '已免' }
+const money = (n) => '$' + Number(n || 0).toFixed(2)
+
+/** 月结单：总额、逐条明细、绑卡、往月记录。明细就是我们扣款的依据，医生可以逐条核对。 */
+async function statementCard() {
+  const thisMonth = S.ctx.today.slice(0, 7)
+  S.stmtMonth = S.stmtMonth || thisMonth
+  const st = await call('mcp_statement', { p_month: S.stmtMonth + '-01' })
+  const [y, m] = S.stmtMonth.split('-').map(Number)
+  const isOpen = st.status === 'open'
+  const isPilotOnly = st.attended > 0 && st.billable === 0
+  const months = [...new Set([thisMonth, ...st.history.map((x) => x.month.slice(0, 7))])].sort().reverse()
+
+  const lines = st.lines.length ? h('div', { class: 'ledger-wrap' }, h('table', { class: 'ledger' },
+    h('thead', {}, h('tr', {}, h('th', {}, '日期'), h('th', {}, '病人'), h('th', {}, '项目'), h('th', { class: 'num' }, '金额'))),
+    h('tbody', {}, st.lines.map((l) => h('tr', { class: l.billable ? '' : 'off' },
+      h('td', {}, fmtLocal(l.starts_local)), h('td', {}, l.patient), h('td', {}, kindLabel(l.kind)),
+      h('td', { class: 'num' }, l.billable ? money(l.amount_cad) : '试点免费')))),
+    h('tfoot', {}, h('tr', {}, h('td', { colspan: 3 }, `合计 ${st.billable} 个计费到诊`), h('td', { class: 'num' }, money(st.amount_cad))))))
+    : h('p', { class: 'muted' }, '这个月还没有已到诊的预约。')
+
+  const cardErr = h('div', { class: 'error' })
+  const cardBox = st.card
+    ? h('p', {}, '扣款卡：', h('span', { class: 'card-chip' }, `${st.card.brand.toUpperCase()} ···· ${st.card.last4}`),
+        S.settings.clinic.is_demo ? null : h('button', { class: 'btn small secondary', onclick: bindCard }, '换一张卡'))
+    : h('div', {},
+        h('p', {}, '还没有绑定扣款卡。绑定后每月 5 号按上月明细自动扣款，卡号只在 Stripe 的页面上填写，我们看不到。'),
+        h('button', { class: 'btn small', onclick: bindCard, disabled: S.settings.clinic.is_demo }, '绑定银行卡'),
+        S.settings.clinic.is_demo ? h('p', { class: 'muted' }, '示范诊所不能绑卡。') : null)
+  async function bindCard(e) {
+    cardErr.textContent = ''
+    e.target.disabled = true
+    try {
+      const res = await fetch('/api/billing', { method: 'POST', headers: { Authorization: 'Bearer ' + key } })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.url) throw new Error(data.message || '暂时打不开，请稍后再试')
+      location.href = data.url
+    } catch (x) { cardErr.textContent = x.message; e.target.disabled = false }
+  }
+
+  const note = isOpen
+    ? (st.plan === 'pilot' ? `试点期免费${st.pilot_ends_on ? '，到 ' + fmtLocal(st.pilot_ends_on) : ''}。下面照样列出到诊，方便您看看正式收费后大概多少。`
+      : `月底结束后，下个月 1 号出账；1–5 号之间可以核对，有病人其实没来，在「日程」里把他标成"没来"就会从账单里去掉。`)
+    : `${STMT_STATUS[st.status] || st.status}。对明细有疑问请联系我们。`
+
+  return h('div', { class: 'card' },
+    h('div', { class: 'row between' }, h('h2', { style: 'margin:0' }, `${y} 年 ${m} 月账单`),
+      months.length > 1 ? h('select', { style: 'width:auto', 'aria-label': '选择月份', onchange: (e) => { S.stmtMonth = e.target.value; render() } },
+        months.map((x) => h('option', { value: x, selected: x === S.stmtMonth }, x.replace('-', ' 年 ') + ' 月'))) : null),
+    h('div', { class: 'total' }, money(st.amount_cad)),
+    h('p', {}, `已到诊 ${st.attended} 个`, isPilotOnly ? '（都在试点期内）' : '', ` · 每个 ${money(st.fee_per_visit_cad)} · 取消和没来的不收 · `,
+      h('span', { class: 'tag' + (st.status === 'failed' ? ' bad' : '') }, STMT_STATUS[st.status] || st.status)),
+    h('p', { class: 'muted' }, note),
+    lines, cardBox, cardErr)
 }
 
 // ── 设置 ────────────────────────────────────────────────
@@ -496,12 +550,13 @@ async function settingsView() {
     h('h2', {}, '我的方案'),
     h('p', {}, h('b', {}, planText), b.plan === 'pilot' && b.pilot_ends_on ? `，到 ${fmtLocal(b.pilot_ends_on)}` : ''),
     h('p', { class: 'muted' }, (b.plan === 'active' ? '收费：' : '试点结束后：') + `每个已到诊的预约 $${Number(b.fee_per_visit_cad).toFixed(2)}，取消和没来的不收；`
-      + (b.monthly_cap_cad == null ? '月封顶待定。' : `每月最多 $${b.monthly_cap_cad}。`) + '方案有疑问请联系我们。'))
+      + (b.monthly_cap_cad == null ? '' : `每月最多 $${b.monthly_cap_cad}。`) + '方案有疑问请联系我们。'))
 
   return [linkCard, museCard, setCard, billCard]
 }
 
 // ── 启动 ────────────────────────────────────────────────
+if (params.get('card') === 'ok') setTimeout(() => toast('银行卡已绑定，稍后刷新可以看到卡号后四位'), 600)
 if (key) boot().catch((e) => (e.code === 'invalid_key' ? loginView() : app.replaceChildren(h('p', { class: 'error' }, errText(e)))))
 else loginView()
 </script>

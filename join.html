@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>申请开通 · 中医在线预约</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&display=swap">
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header class="top"><div><h1>申请开通</h1><div class="sub">中医在线预约 · 病人网上自助约，医生在 Muse 里管日程</div></div></header>
+
+  <div class="card">
+    <h2>开通之后是什么样</h2>
+    <p>先<b>免费试点 4 周</b>。我们上门帮您把预约链接、二维码、床位和出诊时间设好，有 Muse 的话当场连上。</p>
+    <p>试点结束后，只对<b>实际到诊</b>的预约收费，每个 <b>$5</b>。取消的、没来的都不收。每月初出一张明细，您可以逐条核对，没问题才扣款。</p>
+  </div>
+
+  <form class="card" id="f" novalidate>
+    <h2>填一下诊所信息</h2>
+    <label class="field" for="clinic">诊所名称</label>
+    <input type="text" id="clinic" maxlength="80" required placeholder="例如：仁和中医诊所">
+    <label class="field" for="doctor">医生姓名</label>
+    <input type="text" id="doctor" maxlength="60" required placeholder="例如：李明">
+    <label class="field" for="phone">手机号</label>
+    <input type="tel" id="phone" required placeholder="例如 604 555 1234" autocomplete="tel">
+    <label class="field" for="email">邮箱（收月结单用）</label>
+    <input type="email" id="email" required placeholder="name@example.com" autocomplete="email">
+    <label class="field" for="city">城市</label>
+    <input type="text" id="city" maxlength="60" placeholder="例如：Richmond">
+
+    <label class="field">做哪些项目</label>
+    <div class="checks">
+      <label class="check"><input type="checkbox" name="svc" value="acupuncture" checked> 针灸</label>
+      <label class="check"><input type="checkbox" name="svc" value="herbal" checked> 开中药</label>
+    </div>
+
+    <label class="field" for="beds">针灸床位（同一时间最多扎几位）</label>
+    <select id="beds">
+      <option value="1">1 张</option><option value="2" selected>2 张</option><option value="3">3 张</option>
+      <option value="4">4 张</option><option value="5">5 张</option><option value="6">6 张及以上</option>
+    </select>
+
+    <label class="field" for="note">还想告诉我们的（可选）</label>
+    <textarea id="note" maxlength="500" rows="3" placeholder="例如：周一休息；方便上门的时间；现在用什么方式约病人"></textarea>
+
+    <button class="btn" type="submit" id="go">提交申请</button>
+    <div class="error" id="err" role="alert"></div>
+    <p class="muted">提交后我们 1–2 个工作日内打电话给您，约上门时间。资料只用于开通联系。</p>
+  </form>
+
+  <p class="muted" style="text-align:center">想先看看？<a href="/demo">打开产品演示</a></p>
+  <footer>中医在线预约 · 只用于预约，不做诊断</footer>
+</div>
+<script>
+setLang('zh')
+const $ = (id) => document.getElementById(id)
+$('f').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const err = $('err'), go = $('go')
+  err.textContent = ''
+  const services = [...document.querySelectorAll('input[name=svc]:checked')].map((x) => x.value)
+  const body = {
+    clinic: $('clinic').value.trim(), doctor: $('doctor').value.trim(), phone: $('phone').value.trim(),
+    email: $('email').value.trim(), city: $('city').value.trim(), beds: parseInt($('beds').value, 10),
+    services, note: $('note').value.trim(), language: 'zh',
+  }
+  if (!body.clinic) { err.textContent = '请填写诊所名称'; $('clinic').focus(); return }
+  if (!body.doctor) { err.textContent = '请填写医生姓名'; $('doctor').focus(); return }
+  if (body.phone.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10) { err.textContent = '请填写 10 位北美电话号码'; $('phone').focus(); return }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) { err.textContent = '请填写正确的邮箱'; $('email').focus(); return }
+  if (!services.length) { err.textContent = '至少选一个项目'; return }
+  go.disabled = true; go.textContent = '提交中…'
+  try {
+    const res = await fetch('/api/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.message || '提交失败，请稍后再试')
+    $('app').replaceChildren(
+      h('header', { class: 'top' }, h('div', {}, h('h1', {}, '申请已提交'), h('div', { class: 'sub' }, body.clinic + ' · ' + body.doctor))),
+      h('div', { class: 'card ok' },
+        h('h2', {}, '谢谢，我们收到了'),
+        h('p', {}, `我们会在 1–2 个工作日内打 ${body.phone} 联系您，约时间上门开通。`),
+        h('p', { class: 'muted' }, '开通前不会产生任何费用。试点期 4 周免费，之后每个到诊 $5，取消和没来的不收。')),
+      h('a', { class: 'btn secondary', href: '/demo' }, '回到产品演示'))
+    window.scrollTo(0, 0)
+  } catch (x) {
+    err.textContent = x.message
+    go.disabled = false; go.textContent = '提交申请'
+  }
+})
+</script>
+</body>
+</html>
