@@ -104,7 +104,7 @@ async function appsView() {
 
 function onboarded(a, r) {
   const copy = (txt) => h('button', { class: 'btn small secondary', onclick: (e) => { navigator.clipboard?.writeText(txt); e.target.textContent = '已复制' } }, '复制')
-  return h('div', { class: 'card ok', style: 'margin:0' },
+  return h('div', { class: 'card hl', style: 'margin:0' },
     h('h2', {}, `已开通：${a.clinic_name} · ${a.doctor_name}`),
     h('p', {}, '病人预约链接：', h('span', { class: 'keybox' }, r.booking_link), copy(r.booking_link)),
     h('p', {}, '医生登录 key（工作台和 Muse 共用）：', h('span', { class: 'keybox' }, r.connector_key), copy(r.connector_key)),

@@ -81,7 +81,7 @@ $('f').addEventListener('submit', async (e) => {
     if (!res.ok) throw new Error(data.message || '提交失败，请稍后再试')
     $('app').replaceChildren(
       h('header', { class: 'top' }, h('div', {}, h('h1', {}, '申请已提交'), h('div', { class: 'sub' }, body.clinic + ' · ' + body.doctor))),
-      h('div', { class: 'card ok' },
+      h('div', { class: 'card hl' },
         h('h2', {}, '谢谢，我们收到了'),
         h('p', {}, `我们会在 1–2 个工作日内打 ${body.phone} 联系您，约时间上门开通。`),
         h('p', { class: 'muted' }, '开通前不会产生任何费用。试点期 4 周免费，之后每个到诊 $5，取消和没来的不收。')),

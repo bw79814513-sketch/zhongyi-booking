@@ -206,3 +206,4 @@ table.ledger tfoot td { border-bottom: 0; border-top: 2px solid var(--text); fon
 .inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .inline-form input, .inline-form select { width: auto; flex: 1 1 140px; margin: 0; }
 .inline-form .btn { width: auto; margin: 0; }
+.card.hl { border-color: var(--gold); background: #fff6e3; box-shadow: inset 4px 0 0 var(--gold); }
