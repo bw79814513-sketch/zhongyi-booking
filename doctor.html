@@ -82,7 +82,7 @@ async function render() {
       h('span', {}, '这是示范诊所，数据都是虚构的，随便点。'),
       h('button', { class: 'btn small secondary', style: 'margin:0', onclick: resetDemo }, '恢复示范数据')) : null,
     h('header', { class: 'top' },
-      h('div', {}, h('h1', {}, `${S.ctx.practitioner} · ${c.name_zh}`), h('div', { class: 'sub' }, '现在 ' + fmtLocal(S.ctx.now_local))),
+      h('div', {}, h('h1', {}, S.ctx.practitioner), h('div', { class: 'sub' }, `${c.name_zh} · 现在 ${fmtLocal(S.ctx.now_local)}`)),
       c.is_demo ? null : h('button', { class: 'lang', onclick: () => { key = ''; loginView() } }, '退出')),
     h('div', { class: 'tabs' }, tabs.map(([id, label, n]) => h('button', {
       class: 'tab' + (S.tab === id ? ' on' : ''), onclick: () => { S.tab = id; render() },

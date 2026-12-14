@@ -18,7 +18,7 @@ const I18N = {
     phone_ph: '例如 604 555 1234',
     submit: '确认预约',
     minutes: '分钟',
-    kind_acupuncture: '针灸', kind_herbal: '开中药', kind_both: '针灸 + 开中药',
+    kind_acupuncture: '针灸', kind_herbal: '开中药', kind_both: '针灸＋中药',
     no_slots: '这天已约满或不出诊。',
     join_waitlist: '加入候补名单',
     waitlist_title: '加入候补名单',
