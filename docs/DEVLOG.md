@@ -90,7 +90,8 @@
 - anon：`adm_*` 错 key → not_admin；`svc_*` 错密钥 → not_service；`admin_mint_admin_key`、读 applications 表、调 `_close_month` → 42501。
 - 在回滚的事务里：申请 → 开通 → 重复开通被拒 → 客户列表出现 → 当月出账被拒（month_open）。0008 之后的完整出账/开票/已付链路测试，Supabase 在等用户确认，没跑成。
 - webhook 签名：正确签名 true；改一个字节、超过 5 分钟、没配密钥都 false。
-- 示范诊所本月账单：19 个到诊、$95，明细 19 行。
+- 示范诊所本月账单：19 个到诊、$95，明细 19 行（线上截图核对过）。
+- 修：账单上英文名打成 "L*********"（按长度打星，还泄露名字长度），0009 改成首字 + 两星。
 
 **下一步 / 需要人做的**
 - Stripe：注册、拿 secret key 和 webhook secret，**自己**填进 Vercel 环境变量 `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`；webhook 地址 `/api/stripe-webhook`，事件选 `checkout.session.completed`、`invoice.paid`、`invoice.payment_failed`。
